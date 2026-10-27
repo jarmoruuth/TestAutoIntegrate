@@ -155,7 +155,7 @@ checkFinalImageNotEmpty(final_image_file)
 }
 
 // Check that Integration_*.xisf files written during the test and the final image
-// are 32 bit float. File names can have a window prefix like test_Integration_H.xisf.
+// are at least 32 bit float. File names can have a window prefix like test_Integration_H.xisf.
 // Integrated images are always float, a 16 bit integer file means that precision
 // was lost somewhere, for example when gradient corrected light files were written
 // as 16 bit integer. Only file headers are read. Returns an error text or ''.
@@ -186,13 +186,14 @@ checkIntegrationImagesFloat(final_image_file, test_start_time)
             var info = f.open(fileNames[i], "verbosity 0");
             if (info == null || info.length == 0) {
                   errors.push("Can't read " + fileNames[i]);
-            } else if (info[0].bitsPerSample != 32 || !info[0].ieeefpSampleFormat) {
+            } else if (info[0].bitsPerSample < 32 || !info[0].ieeefpSampleFormat) {
+                  // 64 bit float is ok, for example FastIntegration output is 64 bit float
                   errors.push(File.extractName(fileNames[i]) + " is " + info[0].bitsPerSample + " bit " + (info[0].ieeefpSampleFormat ? "float" : "integer"));
             }
             f.close();
       }
       if (errors.length > 0) {
-            return "Integration or final images are not 32 bit float: " + errors.join(", ");
+            return "Integration or final images are not 32 or 64 bit float: " + errors.join(", ");
       }
       return '';
 }
