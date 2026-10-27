@@ -154,7 +154,8 @@ checkFinalImageNotEmpty(final_image_file)
       return error;
 }
 
-// Check that Integration_*.xisf files written during the test are 32 bit float.
+// Check that Integration_*.xisf files written during the test and the final image
+// are 32 bit float. File names can have a window prefix like test_Integration_H.xisf.
 // Integrated images are always float, a 16 bit integer file means that precision
 // was lost somewhere, for example when gradient corrected light files were written
 // as 16 bit integer. Only file headers are read. Returns an error text or ''.
@@ -164,9 +165,9 @@ checkIntegrationImagesFloat(final_image_file, test_start_time)
             return '';
       }
       var dir = File.extractDrive(final_image_file) + File.extractDirectory(final_image_file);
-      var fileNames = [];
+      var fileNames = File.extractExtension(final_image_file).toLowerCase() == ".xisf" ? [ final_image_file ] : [];
       var fileFind = new FileFind();
-      if (fileFind.begin(dir + "/Integration_*.xisf")) {
+      if (fileFind.begin(dir + "/*Integration_*.xisf")) {
             do {
                   if (!fileFind.isDirectory) {
                         fileNames.push(dir + "/" + fileFind.name);
@@ -191,7 +192,7 @@ checkIntegrationImagesFloat(final_image_file, test_start_time)
             f.close();
       }
       if (errors.length > 0) {
-            return "Integration images are not 32 bit float: " + errors.join(", ");
+            return "Integration or final images are not 32 bit float: " + errors.join(", ");
       }
       return '';
 }
