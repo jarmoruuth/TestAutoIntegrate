@@ -123,6 +123,79 @@ openImageWindowFromFile(fileName)
       return imageWindow;
 }
 
+// Check that the final image is not empty. A channel with no variation or with
+// non-finite values means that processing broke the image, for example with an
+// infinite white balance factor in ColorCalibration. Returns an error text or ''.
+// A missing final image is checked elsewhere.
+checkFinalImageNotEmpty(final_image_file)
+{
+      if (final_image_file == undefined || final_image_file == '' || !File.exists(final_image_file)) {
+            return '';
+      }
+      var imageWindows = ImageWindow.open(final_image_file);
+      if (!imageWindows || imageWindows.length == 0 || imageWindows[0] == null) {
+            return "Can't read final image " + final_image_file;
+      }
+      var image = imageWindows[0].mainView.image;
+      var error = '';
+      for (var c = 0; c < image.numberOfChannels; c++) {
+            image.selectedChannel = c;
+            var min = image.minimum();
+            var max = image.maximum();
+            if (!isFinite(min) || !isFinite(max) || min == max) {
+                  error = "Final image channel " + c + " is empty or invalid, min " + min + ", max " + max + ", file " + final_image_file;
+                  break;
+            }
+      }
+      image.resetSelections();
+      for (var i = 0; i < imageWindows.length; i++) {
+            imageWindows[i].forceClose();
+      }
+      return error;
+}
+
+// Check that Integration_*.xisf files written during the test are 32 bit float.
+// Integrated images are always float, a 16 bit integer file means that precision
+// was lost somewhere, for example when gradient corrected light files were written
+// as 16 bit integer. Only file headers are read. Returns an error text or ''.
+checkIntegrationImagesFloat(final_image_file, test_start_time)
+{
+      if (final_image_file == undefined || final_image_file == '' || !File.exists(final_image_file)) {
+            return '';
+      }
+      var dir = File.extractDrive(final_image_file) + File.extractDirectory(final_image_file);
+      var fileNames = [];
+      var fileFind = new FileFind();
+      if (fileFind.begin(dir + "/Integration_*.xisf")) {
+            do {
+                  if (!fileFind.isDirectory) {
+                        fileNames.push(dir + "/" + fileFind.name);
+                  }
+            } while (fileFind.next());
+            fileFind.end();
+      }
+      var F = new FileFormat(".xisf", true/*toRead*/, false/*toWrite*/);
+      var errors = [];
+      for (var i = 0; i < fileNames.length; i++) {
+            if (new FileInfo(fileNames[i]).lastModified < test_start_time) {
+                  // Old file from a previous run
+                  continue;
+            }
+            var f = new FileFormatInstance(F);
+            var info = f.open(fileNames[i], "verbosity 0");
+            if (info == null || info.length == 0) {
+                  errors.push("Can't read " + fileNames[i]);
+            } else if (info[0].bitsPerSample != 32 || !info[0].ieeefpSampleFormat) {
+                  errors.push(File.extractName(fileNames[i]) + " is " + info[0].bitsPerSample + " bit " + (info[0].ieeefpSampleFormat ? "float" : "integer"));
+            }
+            f.close();
+      }
+      if (errors.length > 0) {
+            return "Integration images are not 32 bit float: " + errors.join(", ");
+      }
+      return '';
+}
+
 // Copy source image into target image at point. A grayscale source is copied
 // to every channel of a color target.
 copyImageAt(target, source, point)
@@ -313,6 +386,9 @@ runTestCase(testscript, testname, testtype) {
 
       console.writeln("Testing " + testname + " ...");
 
+      // Files written by this test are newer than this
+      var test_case_start_time = new Date();
+
       try {
          var autointegrate = new AutoIntegrate();
          this.autointegrate = autointegrate;
@@ -349,8 +425,18 @@ runTestCase(testscript, testname, testtype) {
             var testmode_log_ok = this.testutils.parseTestmodeLogForErrors(this_run.testmode_log_name);
          }
 
+         if (this_run.fatal_error == '') {
+            // Checks that do not need a reference
+            var final_image_error = this.checkFinalImageNotEmpty(this_run.final_image_file);
+            var integration_float_error = this.checkIntegrationImagesFloat(this_run.final_image_file, test_case_start_time);
+         }
+
          if (this_run.fatal_error != '') {
             this.testutils.fail(testname, "Fatal error during processing: " + this_run.fatal_error);
+         } else if (final_image_error != '') {
+            this.testutils.fail(testname, final_image_error);
+         } else if (integration_float_error != '') {
+            this.testutils.fail(testname, integration_float_error);
          } else if (this.no_reference && this_run.processing_errors != '') {
             this.testutils.fail(testname, "Processing errors: " + this_run.processing_errors);
          } else if (this.no_reference && (this_run.final_image_file == '' || !File.exists(this_run.final_image_file))) {
